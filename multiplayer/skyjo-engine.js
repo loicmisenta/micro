@@ -15,4 +15,33 @@ function act(s,p,a){if(!a||![0,1].includes(p))return false;const g=s.grids[p],i=
  else if(s.phase==='reveal'){if(a.type!=='reveal'||!c||c.up)return false;c.up=true;s.event='Carte révélée';endTurn(s,p)}else return false}
  s.rev++;return true}
 function view(s,p){const grid=g=>g.map(c=>c===null?null:c.up?{value:c.value}:{hidden:true});const you=s.grids[p],n=you.filter(c=>c&&c.up).length;return {you:grid(you),other:grid(s.grids[1-p]),totals:[s.totals[p],s.totals[1-p]],visible:[sum(you.filter(c=>c&&c.up)),sum(s.grids[1-p].filter(c=>c&&c.up))],number:s.number,phase:s.phase,turn:s.turn===p,ender:s.ender===null?null:s.ender===p?'me':'other',held:s.turn===p&&s.held?{value:s.held.value}:null,source:s.turn===p?s.source:null,top:s.pile.length?{value:s.pile.at(-1).value}:null,stock:s.stock.length,canDraw:s.stock.length>0||s.pile.length>1,setupLeft:2-n,event:s.event,rev:s.rev,last:s.last?{raw:[s.last.raw[p],s.last.raw[1-p]],points:[s.last.points[p],s.last.points[1-p]],doubled:s.last.doubled}:null,ready:s.ready[p],opponentReady:s.ready[1-p],history:s.history.map(r=>({round:r.round,points:[r.points[p],r.points[1-p]]}))}}
-if(typeof module!=='undefined')module.exports={round,act,view,deck,clearColumns,score,draw,endTurn};
+
+// Only values visible in view() are used; hidden positions are treated statistically.
+function skyjoBot(v){
+ const hidden=v.you.map((c,i)=>c&&c.hidden?i:-1).filter(i=>i>=0);
+ if(v.phase==='setup')return v.setupLeft>0&&hidden.length?{type:'reveal',i:hidden[Math.floor(Math.random()*hidden.length)]}:null;
+ if(v.phase==='result'||v.phase==='gameover')return v.ready?null:{type:'next'};
+ if(!v.turn)return null;
+ if(v.phase==='reveal')return hidden.length?{type:'reveal',i:hidden[Math.floor(Math.random()*hidden.length)]}:null;
+ const evaluate=n=>v.you.map((c,i)=>{
+   if(!c)return {i,score:-Infinity};
+   const col=i%4,others=[col,col+4,col+8].filter(j=>j!==i).map(j=>v.you[j]);
+   const match=others.filter(x=>x&&!x.hidden&&x.value===n).length;
+   const complete=others.every(x=>x&&!x.hidden&&x.value===n);
+   const score=(c.hidden?5.2:c.value)-n+(c.hidden?.9:0)+(complete?Math.max(0,3*n)+5:match===1?2.2:0);
+   return {i,score};
+ }).sort((a,b)=>b.score-a.score);
+ if(v.phase==='choose'){
+  const best=v.top?evaluate(v.top.value)[0]:null;
+  if(best&&Number.isFinite(best.score)&&(best.score>=2.5||!v.canDraw))return {type:'take_swap',i:best.i};
+  return v.canDraw?{type:'draw'}:best&&Number.isFinite(best.score)?{type:'take_swap',i:best.i}:null;
+ }
+ if(v.phase==='swap'&&v.held){
+  const best=evaluate(v.held.value)[0];
+  if(v.source==='stock'&&hidden.length&&best.score<1.5)return {type:'reject'};
+  if(Number.isFinite(best.score))return {type:'swap',i:best.i};
+ }
+ return null;
+}
+
+if(typeof module!=='undefined')module.exports={round,act,view,deck,clearColumns,score,draw,endTurn,skyjoBot};

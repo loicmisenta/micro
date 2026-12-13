@@ -147,6 +147,69 @@ jobs:
           assert.ok(sw.includes("'./skyjo.html'"));fs.writeFileSync(file('sw.js'),sw);new vm.Script(sw);
           console.log('Skyjo : 100 manches simulées, scores, tours et cartes cachées vérifiés.');
           NODE
+      - name: Vérifier le mode ordinateur et actualiser le cache
+        run: |
+          node - "$MICRO_SOURCE/web" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+          const web=process.argv[2],file=n=>path.join(web,n);
+          const scripts=n=>[...fs.readFileSync(file(n),'utf8').matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).filter(s=>s.trim());
+          const uno=scripts('uno.html'),sky=scripts('skyjo.html');
+          assert.equal(uno.length,2);assert.equal(sky.length,1);
+          for(const script of [...uno,...sky])new vm.Script(script);
+          vm.runInNewContext(uno[0]+`
+          for(let n=0;n<100;n++){
+            const s=start();s.turn=n%2;
+            for(let i=0;i<2500&&s.winner===null;i++){
+              const p=s.turn,a=unoBot(view(s,p));assert.ok(a);assert.ok(act(s,p,a));
+              const all=[...s.deck,...s.pile,...s.hands[0],...s.hands[1]];
+              assert.equal(all.length,108);assert.equal(new Set(all.map(c=>c.id)).size,108);
+            }
+            assert.notEqual(s.winner,null);
+          }
+          `,{assert});
+          const {round,act,view,skyjoBot}=require(file('skyjo-engine.js'));
+          for(let n=0;n<100;n++){
+            const s=round();
+            for(let p=0;p<2;p++)for(let i=0;i<2;i++)assert.ok(act(s,p,skyjoBot(view(s,p))));
+            for(let i=0;i<1000&&!['result','gameover'].includes(s.phase);i++){
+              const p=s.turn,a=skyjoBot(view(s,p));assert.ok(a);assert.ok(act(s,p,a));
+              const all=[...s.stock,...s.pile,...s.grids.flat().filter(Boolean),...(s.held?[s.held]:[])];
+              assert.equal(all.length,150);assert.equal(new Set(all.map(c=>c.id)).size,150);
+            }
+            assert.ok(['result','gameover'].includes(s.phase));
+            assert.ok(act(s,1,skyjoBot(view(s,1))));
+            assert.equal(skyjoBot(view(s,1)),null);
+            assert.ok(act(s,0,{type:'next'}));assert.equal(s.phase,'setup');
+          }
+          // Execute each UI in a minimal DOM to verify the local button and delayed bot turns.
+          function smoke(n,engine){
+            const html=fs.readFileSync(file(n),'utf8'),nodes=new Map(),jobs=new Map();let serial=0;
+            function node(){return {hidden:false,disabled:false,textContent:'',value:'',scrollLeft:0,dataset:{},style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},setAttribute(){},append(){},replaceChildren(){},addEventListener(){},remove(){},querySelector(){return node()}}}
+            function get(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)}
+            const doc={getElementById:get,querySelector:()=>node(),querySelectorAll:()=>[],createElement:()=>node(),body:node(),head:{append(){throw Error('Local mode made a network request')}}};
+            const ctx=vm.createContext({document:doc,window:{addEventListener(){}},navigator:{},location:{search:'',href:'https://example.invalid/'},URL,URLSearchParams,confirm:()=>true,setTimeout(fn){const id=++serial;jobs.set(id,fn);return id},clearTimeout(id){jobs.delete(id)},console});
+            if(engine)vm.runInContext(engine,ctx);
+            for(const s of scripts(n))vm.runInContext(s,ctx);
+            assert.equal(typeof get('bot').onclick,'function');get('bot').onclick();
+            assert.equal(get('game').hidden,false);assert.equal(get('lobby').hidden,true);
+            for(let i=0;i<25&&jobs.size;i++){const [id,fn]=jobs.entries().next().value;jobs.delete(id);fn()}
+            if(n==='skyjo.html'){
+              vm.runInContext("send({type:'reveal',i:0});send({type:'reveal',i:1})",ctx);
+              for(let i=0;i<25&&jobs.size;i++){const [id,fn]=jobs.entries().next().value;jobs.delete(id);fn()}
+              assert.equal(vm.runInContext('state.grids.every(g=>g.filter(c=>c&&c.up).length>=2)',ctx),true);
+            }
+            get('leave').onclick();assert.equal(get('game').hidden,true);assert.equal(jobs.size,0);
+          }
+          smoke('uno.html',null);smoke('skyjo.html',fs.readFileSync(file('skyjo-engine.js'),'utf8'));
+          let home=fs.readFileSync(file('index.html'),'utf8');
+          home=home.replaceAll('2 joueurs · En ligne · Bêta','Solo / En ligne').replaceAll('2 joueurs · En ligne','Solo / En ligne').replaceAll('V7.3 Mobile','V7.4 Mobile');
+          fs.writeFileSync(file('index.html'),home);
+          let sw=fs.readFileSync(file('sw.js'),'utf8');
+          assert.ok(sw.includes('micro-v7.3-skyjo'));
+          sw=sw.replace('micro-v7.3-skyjo','micro-v7.4-bots');
+          fs.writeFileSync(file('sw.js'),sw);new vm.Script(sw);
+          console.log('200 parties bot contre bot, conservation des cartes et démarrage local des deux interfaces vérifiés.');
+          NODE
       - name: Installer Rust et WebAssembly
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       - name: Compiler et tester

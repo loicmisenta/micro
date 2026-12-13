@@ -26,6 +26,12 @@ jobs:
             echo "::error::Déposer MICRO-V7-Mobile.zip à la racine du dépôt."
             exit 1
           fi
+      - name: Appliquer le layout mobile V7.1
+        run: |
+          node "$GITHUB_WORKSPACE/mobile-upgrade.cjs" "$MICRO_SOURCE/web"
+          node --check "$MICRO_SOURCE/web/portrait.js"
+          node --check "$MICRO_SOURCE/web/mobile.js"
+          node --check "$MICRO_SOURCE/web/sw.js"
       - name: Installer Rust et WebAssembly
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       - name: Compiler et tester

@@ -91,6 +91,62 @@ jobs:
           new vm.Script(sw);
           console.log('UNO : règles, confidentialité de la vue, 50 simulations et syntaxe vérifiées.');
           NODE
+      - name: Ajouter Skyjo Duel et tester les manches
+        run: |
+          cp "$GITHUB_WORKSPACE/multiplayer/skyjo.html" "$GITHUB_WORKSPACE/multiplayer/skyjo-engine.js" "$MICRO_SOURCE/web/"
+          node --check "$MICRO_SOURCE/web/skyjo-engine.js"
+          node - "$MICRO_SOURCE/web" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+          const web=process.argv[2],file=n=>path.join(web,n);
+          const {round,act,view,deck,clearColumns,score}=require(file('skyjo-engine.js'));
+          const html=fs.readFileSync(file('skyjo.html'),'utf8');
+          const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).filter(s=>s.trim());
+          assert.equal(scripts.length,1);
+          for(const s of scripts)new vm.Script(s);
+          assert.equal(deck().length,150);
+          assert.equal(new Set(deck().map(c=>c.id)).size,150);
+          assert.equal(deck().filter(c=>c.value===-2).length,5);
+          assert.equal(deck().filter(c=>c.value===0).length,15);
+          const s=round();assert.equal(s.stock.length,125);
+          for(let p=0;p<2;p++){assert.equal(act(s,p,{type:'reveal',i:0}),true);assert.equal(act(s,p,{type:'reveal',i:1}),true);assert.equal(act(s,p,{type:'reveal',i:2}),false)}
+          assert.equal(s.phase,'choose');
+          const p=s.turn;assert.equal(act(s,1-p,{type:'draw'}),false);
+          assert.equal(act(s,p,{type:'draw'}),true);
+          assert.equal(view(s,1-p).held,null);
+          assert.equal(view(s,p).other[2].value,undefined);
+          assert.equal(act(s,p,{type:'reject'}),true);
+          assert.equal(act(s,p,{type:'reveal',i:0}),false);
+          assert.equal(act(s,p,{type:'reveal',i:2}),true);
+          assert.equal(s.turn,1-p);
+          assert.equal(act(s,1-p,{type:'take_swap',i:2}),true);
+          const q=round();q.grids[0]=Array.from({length:12},(_,i)=>({id:200+i,value:i%4===0?3:i,up:true}));
+          assert.equal(clearColumns(q,0),1);assert.equal(q.grids[0][4],null);
+          const z=round();z.ender=0;z.grids=[[{value:8,up:true}], [{value:5,up:true}]].map(g=>[...g,...Array(11).fill(null)]);score(z);
+          assert.deepEqual(z.last.points,[16,5]);assert.equal(z.phase,'result');
+          const w=round([95,0]);w.ender=0;w.grids=[[{value:8,up:true}], [{value:12,up:true}]].map(g=>[...g,...Array(11).fill(null)]);score(w);
+          assert.equal(w.phase,'gameover');assert.deepEqual(w.totals,[103,12]);
+          for(let n=0;n<100;n++){
+            const g=round();for(let p=0;p<2;p++)for(let i=0;i<2;i++)assert.ok(act(g,p,{type:'reveal',i}));
+            for(let i=0;i<1000&&!['result','gameover'].includes(g.phase);i++){
+              const p=g.turn,board=g.grids[p],hidden=board.findIndex(c=>c&&!c.up),slot=hidden>=0?hidden:board.findIndex(Boolean);
+              const a=g.phase==='choose'?(Math.random()<.5&&g.pile.length?{type:'take_swap',i:slot}:{type:'draw'}):g.phase==='swap'?(g.source==='stock'&&hidden>=0&&Math.random()<.5?{type:'reject'}:{type:'swap',i:slot}):{type:'reveal',i:hidden};
+              assert.ok(act(g,p,a));
+              const all=[...g.stock,...g.pile,...g.grids.flat().filter(Boolean),...(g.held?[g.held]:[])];
+              assert.equal(all.length,150);assert.equal(new Set(all.map(c=>c.id)).size,150);
+            }
+            assert.ok(['result','gameover'].includes(g.phase));
+            assert.ok(act(g,0,{type:'next'}));assert.ok(act(g,1,{type:'next'}));assert.equal(g.phase,'setup');
+          }
+          let home=fs.readFileSync(file('index.html'),'utf8');
+          const marker='<p class="future">';assert.ok(home.includes(marker));
+          home=home.replace(marker,'<a href="./skyjo.html" class="game-choice" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;margin-top:10px"><span class="mini" style="display:grid;place-items:center;min-width:65px;background:#c4d6ad;border-radius:9px;color:#36543e;font-size:26px;font-weight:800">−2</span><span><strong>Skyjo · Duel</strong><small>2 joueurs · En ligne</small></span><span class="chev" aria-hidden="true">›</span></a>'+marker).replace('05 jeux disponibles','06 jeux disponibles').replace('V7.2 Mobile','V7.3 Mobile');
+          fs.writeFileSync(file('index.html'),home);
+          let sw=fs.readFileSync(file('sw.js'),'utf8');
+          assert.ok(sw.includes("'./uno.html'"));
+          sw=sw.replace(/const CACHE\s*=\s*['"]micro-v[^'"]+['"]/,"const CACHE='micro-v7.3-skyjo'").replace("'./uno.html',","'./uno.html','./skyjo.html','./skyjo-engine.js',");
+          assert.ok(sw.includes("'./skyjo.html'"));fs.writeFileSync(file('sw.js'),sw);new vm.Script(sw);
+          console.log('Skyjo : 100 manches simulées, scores, tours et cartes cachées vérifiés.');
+          NODE
       - name: Installer Rust et WebAssembly
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       - name: Compiler et tester

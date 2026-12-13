@@ -32,6 +32,65 @@ jobs:
           node --check "$MICRO_SOURCE/web/portrait.js"
           node --check "$MICRO_SOURCE/web/mobile.js"
           node --check "$MICRO_SOURCE/web/sw.js"
+      - name: Ajouter UNO Duel et tester ses règles
+        run: |
+          cp "$GITHUB_WORKSPACE/multiplayer/uno.html" "$MICRO_SOURCE/web/uno.html"
+          node - "$MICRO_SOURCE/web" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+          const web=process.argv[2], file=n=>path.join(web,n);
+          const uno=fs.readFileSync(file('uno.html'),'utf8');
+          const scripts=[...uno.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]).filter(s=>s.trim());
+          assert.equal(scripts.length,2);
+          for(const s of scripts)new vm.Script(s);
+          vm.runInNewContext(scripts[0]+`
+          const s=start();
+          assert.equal(deck().length,108);
+          assert.equal(new Set(deck().map(c=>c.id)).size,108);
+          assert.equal(s.hands[0].length,7);
+          assert.equal(s.hands[1].length,7);
+          assert.equal(s.deck.length,93);
+          assert.equal(act(s,1,{type:'draw'}),false);
+          assert.equal(act(s,0,{type:'play',id:-1}),false);
+          assert.equal(act(s,0,{type:'draw'}),true);
+          assert.equal(act(s,0,{type:'draw'}),false);
+          assert.equal(act(s,0,{type:'pass'}),true);
+          assert.equal(s.turn,1);
+          assert.equal('hands' in view(s,1),false);
+          const q=start();
+          q.hands=[[{id:200,color:'red',value:'+2'},{id:201,color:'blue',value:'1'}],q.hands[1]];
+          q.color='red'; const before=q.hands[1].length;
+          assert.equal(act(q,0,{type:'play',id:200}),true);
+          assert.equal(q.hands[1].length,before+2);
+          assert.equal(q.turn,0);
+          q.hands[0]=[{id:202,color:'wild',value:'+4'},{id:203,color:'red',value:'3'}];
+          assert.equal(act(q,0,{type:'play',id:202,color:'blue'}),false);
+          q.hands[0]=[{id:204,color:'wild',value:'wild'}];
+          assert.equal(act(q,0,{type:'play',id:204,color:'green'}),true);
+          assert.equal(q.winner,0);
+          assert.equal(q.color,'green');
+          for(let i=0;i<50;i++){
+            const g=start();
+            for(let n=0;n<600&&g.winner===null;n++){
+              const p=g.turn,c=g.hands[p].find(c=>legal(g,p,c));
+              assert.equal(act(g,p,c?{type:'play',id:c.id,color:'red'}:{type:g.drawn===null?'draw':'pass'}),true);
+              const all=[...g.deck,...g.pile,...g.hands[0],...g.hands[1]];
+              assert.equal(all.length,108);assert.equal(new Set(all.map(c=>c.id)).size,108);
+            }
+          }
+          `,{assert});
+          let home=fs.readFileSync(file('index.html'),'utf8');
+          const marker='<p class="future">';
+          assert.ok(home.includes(marker),'Menu anchor absent');
+          home=home.replace(marker,'<a href="./uno.html" class="game-choice" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;margin-top:10px"><span class="mini" style="display:grid;place-items:center;min-width:65px;background:#e7d4bd;border-radius:9px;color:#5d4533;font-size:26px;font-weight:800">UNO</span><span><strong>UNO · Duel</strong><small>2 joueurs · En ligne · Bêta</small></span><span class="chev" aria-hidden="true">›</span></a>'+marker).replace('04 jeux disponibles','05 jeux disponibles').replace('Collection · solo','Collection · solo &amp; duel').replace('Micro. · V7.1 Mobile','Micro. · V7.2 Mobile');
+          fs.writeFileSync(file('index.html'),home);
+          let sw=fs.readFileSync(file('sw.js'),'utf8');
+          assert.ok(/const CACHE\s*=\s*['"]micro-v[^'"]+['"]/.test(sw));
+          sw=sw.replace(/const CACHE\s*=\s*['"]micro-v[^'"]+['"]/,"const CACHE='micro-v7.2-uno'").replace("'./index.html',","'./index.html','./uno.html',");
+          assert.ok(sw.includes("'./uno.html'"));
+          fs.writeFileSync(file('sw.js'),sw);
+          new vm.Script(sw);
+          console.log('UNO : règles, confidentialité de la vue, 50 simulations et syntaxe vérifiées.');
+          NODE
       - name: Installer Rust et WebAssembly
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       - name: Compiler et tester

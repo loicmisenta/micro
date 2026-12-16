@@ -210,6 +210,10 @@ jobs:
           fs.writeFileSync(file('sw.js'),sw);new vm.Script(sw);
           console.log('200 parties bot contre bot, conservation des cartes et démarrage local des deux interfaces vérifiés.');
           NODE
+      - name: Ajouter Marées et tester le jeu
+        run: |
+          cp "$GITHUB_WORKSPACE/multiplayer/marees.html" "$GITHUB_WORKSPACE/multiplayer/marees-engine.js" "$MICRO_SOURCE/web/"
+          node "$GITHUB_WORKSPACE/multiplayer/marees-test.cjs" "$MICRO_SOURCE/web"
       - name: Installer Rust et WebAssembly
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
       - name: Compiler et tester
